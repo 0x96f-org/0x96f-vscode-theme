@@ -1,2 +1,15 @@
 node_modules
 *.vsix
+
+# Common AI dirs
+.agents/
+.claude/
+.codex/
+.cursor/
+.gemini/
+.grok/
+.opencode/
+.pi/
+AGENTS.md
+CLAUDE.md
+GLOSSARY.md

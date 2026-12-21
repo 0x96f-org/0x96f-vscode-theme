@@ -12,12 +12,27 @@
   "categories": [
     "Themes"
   ],
+  "scripts": {
+    "build:themes": "node scripts/generate-themes.mjs",
+    "check:themes": "node scripts/generate-themes.mjs --check",
+    "test": "node --test test/themes.test.mjs"
+  },
   "contributes": {
     "themes": [
       {
         "label": "0x96f",
         "uiTheme": "vs-dark",
         "path": "./themes/0x96f-theme.json"
+      },
+      {
+        "label": "0x96f Lighter",
+        "uiTheme": "vs-dark",
+        "path": "./themes/0x96f-lighter-theme.json"
+      },
+      {
+        "label": "0x96f Darker",
+        "uiTheme": "vs-dark",
+        "path": "./themes/0x96f-darker-theme.json"
       }
     ]
   }

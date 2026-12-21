@@ -1,0 +1,95 @@
+name: Publish to VS Code Marketplace
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Package and validate only (skip Marketplace publish and GitHub Release)"
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    name: Verify, package, and publish
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+
+      - name: Verify generated themes and run tests
+        run: |
+          npm run check:themes
+          npm test
+
+      - name: Read version and verify tag match
+        id: meta
+        env:
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          PKG_NAME="$(node -p "require('./package.json').name")"
+          PKG_VERSION="$(node -p "require('./package.json').version")"
+
+          if [ "$REF_TYPE" = "tag" ] && [ "$REF_NAME" != "v${PKG_VERSION}" ]; then
+            echo "::error::Git tag '${REF_NAME}' does not match package.json version 'v${PKG_VERSION}'."
+            exit 1
+          fi
+
+          VSIX_FILE="${PKG_NAME}-${PKG_VERSION}.vsix"
+          echo "version=${PKG_VERSION}" >> "$GITHUB_OUTPUT"
+          echo "vsix=${VSIX_FILE}" >> "$GITHUB_OUTPUT"
+
+      - name: Package extension (.vsix)
+        env:
+          VSIX_FILE: ${{ steps.meta.outputs.vsix }}
+        run: npx --yes @vscode/vsce package --no-dependencies --out "$VSIX_FILE"
+
+      - name: Upload .vsix artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ steps.meta.outputs.vsix }}
+          path: ${{ steps.meta.outputs.vsix }}
+          retention-days: 14
+
+      - name: Publish to VS Code Marketplace
+        if: ${{ inputs.dry_run != true }}
+        env:
+          VSCE_PAT: ${{ secrets.VSCE_PAT }}
+          VSIX_FILE: ${{ steps.meta.outputs.vsix }}
+        run: |
+          if [ -z "$VSCE_PAT" ]; then
+            echo "::error::VSCE_PAT secret is not set. Add an Azure DevOps PAT with Marketplace (Manage) scope in repository Settings -> Secrets and variables -> Actions."
+            exit 1
+          fi
+          npx --yes @vscode/vsce publish --packagePath "$VSIX_FILE"
+
+      - name: Create GitHub Release and attach .vsix
+        if: ${{ github.ref_type == 'tag' && inputs.dry_run != true }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG_NAME: ${{ github.ref_name }}
+          VSIX_FILE: ${{ steps.meta.outputs.vsix }}
+        run: |
+          if gh release view "$TAG_NAME" >/dev/null 2>&1; then
+            gh release upload "$TAG_NAME" "$VSIX_FILE" --clobber
+          else
+            gh release create "$TAG_NAME" "$VSIX_FILE" --title "$TAG_NAME" --generate-notes
+          fi
